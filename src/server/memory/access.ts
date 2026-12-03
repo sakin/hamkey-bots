@@ -2,9 +2,9 @@ import type { Bot } from "../bots.ts";
 import { RESEARCH_BOT_ID, WEB_TOOLS } from "../research-bot.ts";
 import type { Scope } from "./memory.ts";
 
-export const BOT_TOOLS = ["memory_save", "memory_search", "memory_forget", "learned_update", "research"] as const;
-/** What a Bot has when it names no tools: memory only. Research is something a Member ticks (ADR 0004). */
-export const DEFAULT_TOOLS: readonly string[] = ["memory_save", "memory_search", "memory_forget", "learned_update"];
+export const BOT_TOOLS = ["memory_save", "memory_search", "memory_forget", "learned_update", "research", "ask_choice"] as const;
+/** What a Bot has when it names no tools: memory and Choice Cards. Research is something a Member ticks (ADR 0004). */
+export const DEFAULT_TOOLS: readonly string[] = ["memory_save", "memory_search", "memory_forget", "learned_update", "ask_choice"];
 export type BotToolName = (typeof BOT_TOOLS)[number];
 
 /** What a Bot may do with memory in one conversation. Built on the server from the Bot and Member, never from the model. */

@@ -1,6 +1,24 @@
 /** `sender` is the Member who wrote a user message, or the Bot for a reply. Old messages may have none. */
-export type ChatMessage = { id: string; role: "user" | "assistant"; text: string; sender?: { id: string; name: string }; /** Set on replies built from web pages. */ untrusted?: boolean };
-export type ThreadView = { messages: ChatMessage[]; draft?: string; busy: boolean; error?: string };
+export type ChatMessage = { id: string; role: "user" | "assistant"; text: string; /** ms since the epoch; Cards are placed among messages by time. */ at?: number; sender?: { id: string; name: string }; /** Set on replies built from web pages. */ untrusted?: boolean };
+/** A Choice Card as the server sends it. Every field is plain text and is drawn as text, never as HTML. */
+export type Card = {
+	id: string;
+	/** ISO time the Bot posted it. */
+	createdAt?: string;
+	type: "choice";
+	status: "waiting" | "chosen" | "answered";
+	bot: { id: string; name: string };
+	fields: { question: string; options: string[] };
+	/** Index of the option tapped. */
+	choice?: number;
+	/** The Member's own typed answer. */
+	answer?: string;
+	/** Name of the Member who answered. */
+	resolvedBy?: string;
+};
+/** The most characters in a typed answer on a Card. The server enforces the same limit. */
+export const ANSWER_LIMIT = 300;
+export type ThreadView = { messages: ChatMessage[]; draft?: string; busy: boolean; error?: string; cards?: Card[] };
 export type Me = { member: { id: string; name: string }; devMembers?: string[] };
 export type BotKind = "personal" | "household" | "common";
 export type BotSummary = { id: string; name: string; kind: BotKind; shared: boolean; editable: boolean; /** The Bot reads the web, so its answers need checking. */ web?: boolean; warning?: string };
@@ -140,5 +158,21 @@ export async function saveBot(form: BotForm, botId?: string): Promise<{ bot: Bot
 		return res.ok ? { bot: body } : { error: body.error ?? "Could not save the Bot." };
 	} catch {
 		return { error: "Could not reach the server." };
+	}
+}
+
+/** Answers a Card, by tapping an option or writing one's own answer. Undefined means the server took it; otherwise the reason it did not, to show the Member. */
+export async function answerCard(cardId: string, answer: { action: "choose"; option: number } | { action: "answer"; text: string }): Promise<string | undefined> {
+	try {
+		const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/actions`, {
+			method: "POST",
+			headers: { ...headers(), "content-type": "application/json" },
+			body: JSON.stringify(answer),
+		});
+		if (res.ok) return undefined;
+		const body = await res.json().catch(() => ({}));
+		return typeof body.error === "string" ? body.error : "Could not do that. Try again.";
+	} catch {
+		return "Could not reach the server. Try again.";
 	}
 }
