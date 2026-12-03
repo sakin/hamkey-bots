@@ -56,6 +56,16 @@ _Avoid_: Web bot, search bot
 Text from the web, and anything a Bot builds from it. It is shown to Bots wrapped and labelled, and to Members with a "from the web" note, because a page can try to give orders.
 _Avoid_: Unsafe, tainted
 
+### Cards
+
+**Card**:
+A message in a thread that a Member answers with a tap instead of typing. The server checks each Card against a fixed catalog, and a tap is sent as a structured action, so a Bot cannot fake one through text.
+_Avoid_: Button, widget, approval card
+
+**Choice Card**:
+A Card that offers a Member a few options to pick from. It is the only kind of Card in v1, and a waiting Choice Card is what sends its Member a push.
+_Avoid_: Poll, quiz
+
 ### Memory
 
 **Fact**:
@@ -72,17 +82,9 @@ _Avoid_: Self-edit, prompt
 
 ### Privacy
 
-**Ask**:
-A live request from one Bot to a Primary Bot for information about that Bot's Member.
-_Avoid_: Query, bot chat, cross-bot request
-
-**Topic**:
-A named category of a Member's information, such as evening availability.
-_Avoid_: Subject, tag
-
-**Exposure List**:
-A Member's own record of which Topics may be shared, with which Bots, and in how much detail.
-_Avoid_: Rules file, permissions
+**Privacy note**:
+A short screen, reachable from the Bot list, that tells both Members that the Operator can read data on the server.
+_Avoid_: Disclaimer, policy
 
 ### Running Hamkey
 

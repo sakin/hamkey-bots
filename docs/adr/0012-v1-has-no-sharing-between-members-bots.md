@@ -1,0 +1,16 @@
+# v1 has no sharing between Members' Bots
+
+Status: accepted. Supersedes ADR 0003.
+
+A Member's Personal Bots answer only that Member, and no Bot reads another Member's personal memory. Facts reach household memory only when they are said in a Household Bot's shared thread, where both Members can see them. v1 has no Asks, Topics, Exposure List, approval of facts or Ask log.
+
+The v1 proof is the meal planner, and it can learn what it needs by asking both Members in the shared thread. That was the only v1 use of live Asks between Bots, so the restricted-turn design in ADR 0003 is not needed for v1. Dropping it also drops the sharing machinery built around it: Topics, the Exposure List, approval Cards and the Ask log.
+
+Consequences:
+
+- Dietary needs and evening availability that the meal planner learns are visible to both Members, because they are said in the shared thread. A Member who wants something kept private does not say it to the planner.
+- Personal Bots have no "share to household" step in v1. Anything a Personal Bot learns stays in that Member's personal memory.
+- The Choice Card is kept and is the only Card in v1. A waiting Choice Card is what sends a push.
+- The Operator's ability to read data on the server is stated in a Privacy note reachable from the Bot list, not on an Exposure List screen.
+- Bots still get only the tools and scopes bound to them (ADR 0002).
+- Sharing between Members' Bots is post-v1. The options are in `docs/drafts/post-v1-sharing.md` and are not decided.
