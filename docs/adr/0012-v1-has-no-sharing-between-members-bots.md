@@ -2,7 +2,7 @@
 
 Status: accepted. Supersedes ADR 0003.
 
-A Member's Personal Bots answer only that Member, and no Bot reads another Member's personal memory. Facts reach household memory only when they are said in a Household Bot's shared thread, where both Members can see them. v1 has no Asks, Topics, Exposure List, approval of facts or Ask log.
+A Member's Personal Bots answer only that Member, and no Bot reads another Member's personal memory. Facts reach household memory only when they are said in a Household Bot's shared thread, where both Members can see them, or when a Household Bot saves a plan there, such as the meal planner's weekly plan. v1 has no Asks, Topics, Exposure List, approval of facts or Ask log.
 
 The v1 proof is the meal planner, and it can learn what it needs by asking both Members in the shared thread. That was the only v1 use of live Asks between Bots, so the restricted-turn design in ADR 0003 is not needed for v1. Dropping it also drops the sharing machinery built around it: Topics, the Exposure List, approval Cards and the Ask log.
 
