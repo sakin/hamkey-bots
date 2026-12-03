@@ -81,7 +81,7 @@ Where a Fact lives: the household, one Member, or one Bot (for a Common Bot, one
 _Avoid_: Namespace, bucket
 
 **Learned notes**:
-A Bot's own `learned.md`, which it rewrites freely to improve its habits. It is the only part of a Bot that the Bot itself changes.
+A Bot's own `learned.md`, which it rewrites freely to improve its habits. It is the only part of a Bot that the Bot itself changes. A Household or Personal Bot has one; a Common Bot has a separate one for each Member, so what it notes in one Member's thread never reaches the other's. The Research Bot has none.
 _Avoid_: Self-edit, prompt
 
 ### Privacy

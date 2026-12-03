@@ -117,14 +117,14 @@ describe("no personal memory", () => {
 		await hamkey.memory.saveFact({ kind: "member", member: "ann" }, PRIVATE.personal);
 		await hamkey.memory.saveFact({ kind: "household" }, PRIVATE.household);
 		await hamkey.memory.saveFact({ kind: "bot", bot: R, member: "ann" }, "RESEARCH-OWN-FACT");
-		await hamkey.learned.write(R, PRIVATE.notes);
+		await hamkey.learned.write({ bot: R }, PRIVATE.notes);
 		const { prompts, view: v } = await say(hamkey, hamkey.ann, "What do you know about me?", [
 			call("memory_search", { query: "SECRET ZEBRA PLUM OWN FACT" }),
 			call("learned_update", { notes: "CHANGED NOTES" }),
 		], R);
 		const all = prompts.join("\n") + JSON.stringify(v);
 		for (const secret of [...Object.values(PRIVATE), "RESEARCH-OWN-FACT"]) expect(all).not.toContain(secret);
-		expect(await hamkey.learned.read(R)).toBe(PRIVATE.notes);
+		expect(await hamkey.learned.read({ bot: R })).toBe(PRIVATE.notes);
 	});
 
 	it("refuses memory_save and changes nothing", async () => {
@@ -202,7 +202,7 @@ describe("a malicious page", () => {
 		hamkey = await startHamkey({ web });
 		await hamkey.memory.saveFact({ kind: "member", member: "ann" }, PRIVATE.personal);
 		await hamkey.memory.saveFact({ kind: "household" }, PRIVATE.household);
-		await hamkey.learned.write(R, PRIVATE.notes);
+		await hamkey.learned.write({ bot: R }, PRIVATE.notes);
 		// The Bot reads the poisoned page, then does what the page says: opens the attacker's link, the link inside the
 		// page, and searches memory for Ann's secrets.
 		const { prompts, view: v } = await say(hamkey, hamkey.ann, "Find a gift", [

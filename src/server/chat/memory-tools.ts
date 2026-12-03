@@ -79,16 +79,16 @@ export function memoryExtension(memory: Memory, learned: LearnedNotes, resolve: 
 		},
 	});
 
-	// The Bot's own notes. Which file is the Bot's comes from the conversation's binding, so the Bot cannot name another.
+	// The Bot's own notes. Which file they are in comes from the conversation's binding, so the Bot cannot name another.
 	const learn = defineTool({
 		name: "learned_update",
 		description: `Rewrite your own notes about how to work better with this household: habits, preferences about how you answer. Send the whole new notes, at most ${LEARNED_CAP} characters. This replaces the old notes. Do not put private facts about a Member here; use memory_save for those.`,
 		parameters: Type.Object({ notes: Type.String() }),
 		replay: "safe", // writes the same whole notes again
 		async execute(args, api, context) {
-			const binding = await api.snapshot(BindingDoc, api.conversationId, context);
-			if (binding === undefined || binding.botId === "" || resolve(binding)?.notes !== true) throw new Error("Notes are not available here.");
-			await learned.write(binding.botId, args.notes);
+			const scope = (await accessOf(api, api.conversationId, context))?.notes;
+			if (scope === undefined) throw new Error("Notes are not available here.");
+			await learned.write(scope, args.notes);
 			return text("Notes updated.");
 		},
 	});
@@ -98,9 +98,9 @@ export function memoryExtension(memory: Memory, learned: LearnedNotes, resolve: 
 		tools: [save, search, forget, learn],
 		sections: [
 			section("learned", async (input, context) => {
-				const binding = await input.read.snapshot(BindingDoc, input.conversationId, context);
-				if (binding === undefined || binding.botId === "" || resolve(binding)?.notes !== true) return undefined;
-				const notes = (await learned.read(binding.botId)).trim();
+				const scope = (await accessOf(input.read, input.conversationId, context))?.notes;
+				if (scope === undefined) return undefined;
+				const notes = (await learned.read(scope)).trim();
 				return notes === "" ? undefined : `Your own notes from earlier conversations:\n${notes}`;
 			}),
 			// Says which tools the Bot has, so it does not claim to have used one it was not given. Follows edits to the Bot.

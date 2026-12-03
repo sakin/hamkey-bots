@@ -9,6 +9,8 @@ A tool declares `replay: "safe"` only when running it again cannot repeat a side
 - Safe: `memory_search` (reads), `memory_forget` (same id, same end state), `learned_update` (writes the same whole notes), `web_search` and `web_open` (read only; the remembered links ignore duplicates), `ask_choice` (the Card id comes from the call, so a rerun finds the same Card), `research` (the research conversation is owned by the call and found again, and its request has one request id).
 - Not safe: `memory_save`. Each run adds a Fact with a new id, so a rerun would save it twice. After a crash the model can check with `memory_search`.
 
+"Writes the same whole notes" has one gap: a rerun of `learned_update` can roll notes back. A set of learned notes is written from one thread only, but Pi Durable runs the tool calls of one model response in parallel. If a response holds two `learned_update` calls and the server dies after the second has written but before the first's result is committed, the rerun of the first replaces the newer notes with the older ones. We accept this: it needs both, the Bot may rewrite its notes again at any time, and no Fact is involved.
+
 Pi Durable parks a task that crashes have cut off `settings.restartLimit` times in a row. The thread that task belongs to, or whose research it is part of, is shown to its Members as stopped, with a Retry button. `POST /api/bots/:bot/retry` is behind the same ownership check as messages and runs `harness.retryTask()`.
 
 A message resent after a dropped connection carries the same request id, which the server prefixes with the Member's id, and Pi Durable returns the existing submission instead of making a second one, also across a restart.

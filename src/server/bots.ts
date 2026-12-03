@@ -256,6 +256,11 @@ export class Bots {
 		return bot === undefined ? undefined : accessFor(bot, binding.memberId ?? undefined);
 	}
 
+	/** The ids of every Common Bot. */
+	commonIds(): string[] {
+		return this.#bots.filter((b) => b.kind === "common").map((b) => b.id);
+	}
+
 	/** The Member's Bots: the Primary Bot, then the Research Bot, then the rest. */
 	listFor(member: Member): Bot[] {
 		return this.#bots.filter((b) => Bots.mayUse(member, b));
