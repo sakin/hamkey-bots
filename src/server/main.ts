@@ -9,7 +9,7 @@ import { seedBots } from "./seed.ts";
 import { LearnedNotes } from "./memory/learned-notes.ts";
 import { FileMemory } from "./memory/file-memory.ts";
 import { loadMembers } from "./members.ts";
-import { productionWeb } from "./web/brave.ts";
+import { productionWeb, searchKeyVariable } from "./web/production-web.ts";
 import { DailySpend } from "./spend.ts";
 import { Threads } from "./threads.ts";
 import { Push } from "./push.ts";
@@ -18,7 +18,8 @@ import { loadVapid, WebPushSender } from "./web-push-sender.ts";
 const config = loadConfig();
 if (!process.env.OPENROUTER_API_KEY) console.warn("OPENROUTER_API_KEY is not set: Bots cannot answer until it is.");
 
-if (!process.env.BRAVE_SEARCH_API_KEY) console.warn("BRAVE_SEARCH_API_KEY is not set: the Research Bot cannot search the web until it is.");
+const searchKey = searchKeyVariable(config.searchProvider);
+if (!process.env[searchKey]) console.warn(`${searchKey} is not set: the Research Bot cannot search the web until it is.`);
 
 await mkdir(config.dataDir, { recursive: true });
 const members = await loadMembers(config.dataDir);
@@ -34,7 +35,7 @@ let spend: DailySpend | undefined;
 const engine = await openOpenRouterEngine({
 	gate: () => spend!.refusal(),
 	members,
-	web: productionWeb(),
+	web: productionWeb(config.searchProvider),
 	memory: new FileMemory(config.dataDir),
 	cards,
 	learned,
@@ -67,7 +68,7 @@ const server = createApp({
 });
 const port = await listenLocal(server, config.port);
 console.log(`Hamkey listening on http://127.0.0.1:${port}${config.devIdentity ? ` (dev identity: ${config.devIdentity})` : ""}`);
-console.log(`Default model ${config.model.modelId}; daily spend limit $${config.dailyLimitUsd}, $${(await spend.today()).toFixed(4)} spent today.`);
+console.log(`Search provider ${config.searchProvider}; default model ${config.model.modelId}; daily spend limit $${config.dailyLimitUsd}, $${(await spend.today()).toFixed(4)} spent today.`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.on(signal, () => {

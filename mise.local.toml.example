@@ -1,7 +1,11 @@
 # Copy to mise.local.toml and fill in. Never commit the copy.
 [env]
 OPENROUTER_API_KEY = { value = "", redact = true }
-# Optional: lets the Research Bot search the web (Brave Search API). Without it the Research Bot says search is not set up.
+# Lets the Research Bot search the web with Exa, the default search provider. Without it the Research Bot says search is not set up.
+EXA_API_KEY = { value = "", redact = true }
+# Which search provider to use: "exa" (default) or "brave". Any other value stops the server at start.
+# HAMKEY_SEARCH_PROVIDER = "exa"
+# Optional: only needed with HAMKEY_SEARCH_PROVIDER = "brave" (Brave Search API).
 BRAVE_SEARCH_API_KEY = { value = "", redact = true }
 
 # Local development: act as either Member (set HAMKEY_DEV_IDENTITY to a Member id from members.json).
