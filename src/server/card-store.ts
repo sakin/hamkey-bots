@@ -25,6 +25,8 @@ export type Card = {
 	choice?: number;
 	/** The Member's own typed answer, when they wrote one instead of tapping an option. */
 	answer?: string;
+	/** Set when the Card is made and removed once its push has gone out. A restart sends every push still marked (ADR 0014). */
+	unannounced?: true;
 	/** Set with an answer and removed once the Bot has it. A restart delivers every answer still marked (ADR 0013). */
 	undelivered?: true;
 };
@@ -82,6 +84,7 @@ export class CardStore {
 	async create(input: { id: string; type: CardType; thread: string; botId: string; addressees: string[]; fields: unknown }): Promise<Card> {
 		const fields = validateFields(input.type, input.fields);
 		if (input.addressees.length === 0) throw new InvalidCard("A Card needs someone to answer it.");
+		let made: Card | undefined;
 		const card = await this.#change((cards) => {
 			const existing = cards.find((c) => c.id === input.id);
 			if (existing !== undefined) return existing;
@@ -90,7 +93,7 @@ export class CardStore {
 					throw new InvalidCard("Too many Cards are already waiting for an answer. Wait for the Member to deal with them.");
 				}
 			}
-			const made: Card = {
+			made = {
 				id: input.id,
 				type: input.type,
 				thread: input.thread,
@@ -99,11 +102,13 @@ export class CardStore {
 				fields,
 				status: "waiting",
 				createdAt: new Date().toISOString(),
+				unannounced: true,
 			};
 			cards.push(made);
 			return made;
 		});
-		this.#notify(card);
+		// A rerun that finds its Card already made announces nothing.
+		if (made !== undefined) this.#notify(made);
 		return card;
 	}
 
@@ -116,6 +121,28 @@ export class CardStore {
 	async inThread(thread: string, memberId: string): Promise<Card[]> {
 		await this.#writes;
 		return (await this.#load()).filter((c) => c.thread === String(thread) && c.addressees.includes(memberId));
+	}
+
+	/** The Cards waiting for this Member to answer, in every thread: what the app's badges count. */
+	async waitingFor(memberId: string): Promise<Card[]> {
+		await this.#writes;
+		return (await this.#load()).filter((c) => c.status === "waiting" && c.addressees.includes(memberId));
+	}
+
+	/** Waiting Cards whose push has not gone out yet. */
+	async unannounced(): Promise<Card[]> {
+		await this.#writes;
+		return (await this.#load()).filter((c) => c.status === "waiting" && c.unannounced === true);
+	}
+
+	/** Records that the Card's push has gone out. Nothing a Member sees changes, so watchers are not told. */
+	async markAnnounced(id: string): Promise<void> {
+		await this.#change((cards) => {
+			const i = cards.findIndex((c) => c.id === id);
+			if (i === -1 || cards[i]!.unannounced !== true) return;
+			const { unannounced: _, ...rest } = cards[i]!;
+			cards[i] = rest;
+		});
 	}
 
 	/** Answered Cards whose answer the Bot does not have yet, in the order they were answered. */
@@ -143,7 +170,8 @@ export class CardStore {
 		const settled = await this.#change((cards) => {
 			const i = cards.findIndex((c) => c.id === id);
 			if (i === -1 || cards[i]!.status !== "waiting") return undefined;
-			return (cards[i] = { ...cards[i]!, status, resolvedBy: by, resolvedAt: new Date().toISOString(), undelivered: true, ...extra });
+			const { unannounced: _, ...open } = cards[i]!;
+			return (cards[i] = { ...open, status, resolvedBy: by, resolvedAt: new Date().toISOString(), undelivered: true, ...extra });
 		});
 		if (settled !== undefined) this.#notify(settled);
 		return settled;
