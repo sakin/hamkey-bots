@@ -1,11 +1,31 @@
 <script lang="ts">
 	import { onMount, tick } from "svelte";
 	import BotEditor from "./BotEditor.svelte";
-	import { devMember, fetchBots, fetchMe, followThread, sendMessage, setDevMember, type BotDefinition, type BotSummary, type Me, type ThreadView } from "./api.ts";
+	import { ANSWER_LIMIT, answerCard, devMember, fetchBots, fetchMe, followThread, sendMessage, setDevMember, type BotDefinition, type BotSummary, type Card, type ChatMessage, type Me, type ThreadView } from "./api.ts";
 
 	let me = $state<Me | undefined>();
 	let refused = $state(false);
 	let view = $state<ThreadView>({ messages: [], busy: false });
+	/**
+	 * Messages with each Card placed after the last message written before it was posted, so a reply to a Card comes
+	 * after the Card. Messages without a time (old threads) keep their order, and Cards go last.
+	 */
+	const timeline = $derived.by(() => {
+		const items: ({ message: ChatMessage; card?: undefined } | { card: Card; message?: undefined })[] = view.messages.map((message) => ({ message }));
+		for (const card of [...(view.cards ?? [])].sort((a, b) => Date.parse(a.createdAt ?? "") - Date.parse(b.createdAt ?? ""))) {
+			const t = Date.parse(card.createdAt ?? "");
+			let at = items.length;
+			if (!Number.isNaN(t)) {
+				at = 0;
+				items.forEach((item, i) => {
+					if (item.message?.at !== undefined && item.message.at <= t) at = i + 1;
+				});
+				if (!items.some((item) => item.message?.at !== undefined)) at = items.length;
+			}
+			items.splice(at, 0, { card });
+		}
+		return items;
+	});
 	let bots = $state<BotSummary[]>([]);
 	let botsFailed = $state(false);
 	let botId = $state<string | undefined>();
@@ -14,6 +34,10 @@
 	let sending = $state(false);
 	/** Why the last message could not be sent, such as the daily spend limit. */
 	let sendError = $state<string | undefined>();
+	/** Why the last answer on a Card was refused. */
+	let cardError = $state<string | undefined>();
+	/** Each Card's own typed answer, as it is being written. */
+	let drafts = $state<Record<string, string>>({});
 	/** What the form is doing: nothing, creating a Bot, or editing the current one. */
 	let editing = $state<"create" | "edit" | undefined>();
 	let scroller: HTMLElement | undefined = $state();
@@ -49,6 +73,7 @@
 		online = true;
 		text = "";
 		sendError = undefined;
+		cardError = undefined;
 		return followThread(
 			id,
 			(v) => (view = v),
@@ -72,6 +97,11 @@
 			if (sendError === undefined) text = "";
 		}
 		sending = false;
+	}
+
+	async function answer(cardId: string, action: Parameters<typeof answerCard>[1]) {
+		cardError = await answerCard(cardId, action);
+		if (cardError === undefined && action.action === "answer") drafts[cardId] = "";
 	}
 
 	function onKey(event: KeyboardEvent) {
@@ -161,7 +191,9 @@
 			{#if view.messages.length === 0 && !view.draft}
 				<p class="pt-8 text-center text-sm text-gray-400">Say hello to start the conversation.</p>
 			{/if}
-			{#each view.messages as message (message.id)}
+			{#each timeline as item (item.card ? `card:${item.card.id}` : item.message.id)}
+				{#if item.message}
+				{@const message = item.message}
 				<!-- In a shared thread the other Member's messages are not mine, so the side follows the sender. -->
 				{@const mine = message.role === "user" && (message.sender === undefined || message.sender.id === me?.member.id)}
 				<div class="flex flex-col {mine ? 'items-end' : 'items-start'}">
@@ -177,7 +209,49 @@
 					</p>
 					{#if message.untrusted}<span class="mt-0.5 px-1 text-xs text-amber-700">from the web</span>{/if}
 				</div>
+				{:else if item.card}
+				{@const card = item.card}
+				<!-- Card text is plain text from the Bot, so it is interpolated, never inserted as HTML. -->
+				<section class="max-w-[85%] space-y-2 rounded-2xl border border-gray-300 bg-white px-3.5 py-3 text-sm shadow-sm" aria-label="Choice card">
+					<p class="text-xs font-medium text-gray-500">{card.bot.name} asks</p>
+					<p class="whitespace-pre-wrap font-medium">{card.fields.question}</p>
+					<div class="flex flex-wrap gap-2">
+						{#each card.fields.options as option, i}
+							{#if card.status === "waiting"}
+								<button type="button" onclick={() => answer(card.id, { action: "choose", option: i })} class="rounded-lg border border-gray-300 px-3 py-2">{option}</button>
+							{:else}
+								<span class="rounded-lg border px-3 py-2 {card.choice === i ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 text-gray-400'}">{option}</span>
+							{/if}
+						{/each}
+					</div>
+					{#if card.status === "waiting"}
+						<form
+							class="flex gap-2"
+							onsubmit={(event) => {
+								event.preventDefault();
+								const typed = (drafts[card.id] ?? "").trim();
+								if (typed !== "") void answer(card.id, { action: "answer", text: typed });
+							}}
+						>
+							<input
+								type="text"
+								bind:value={drafts[card.id]}
+								maxlength={ANSWER_LIMIT}
+								placeholder="Or write your own answer"
+								aria-label="Your own answer"
+								class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-base focus:border-gray-900 focus:outline-none"
+							/>
+							<button type="submit" disabled={!(drafts[card.id] ?? "").trim()} class="rounded-lg bg-gray-900 px-3 py-2 text-white disabled:opacity-40">Send</button>
+						</form>
+					{:else if card.status === "answered"}
+						<p class="whitespace-pre-wrap text-xs text-gray-600">{card.resolvedBy} answered: {card.answer}</p>
+					{:else}
+						<p class="text-xs text-gray-600">{card.resolvedBy} chose: {card.fields.options[card.choice ?? -1]}</p>
+					{/if}
+				</section>
+				{/if}
 			{/each}
+			{#if cardError}<p class="text-center text-sm text-red-600" role="alert">{cardError}</p>{/if}
 			{#if view.busy}
 				<div class="flex justify-start">
 					<p class="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-gray-100 px-3.5 py-2 text-sm leading-relaxed text-gray-900">

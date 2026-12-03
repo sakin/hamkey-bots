@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Bots, loadBots } from "./bots.ts";
+import { CardStore } from "./card-store.ts";
 import { createApp, listenLocal } from "./app.ts";
 import { openOpenRouterEngine } from "./chat/openrouter.ts";
 import { loadConfig } from "./config.ts";
@@ -20,6 +21,7 @@ await mkdir(config.dataDir, { recursive: true });
 const members = await loadMembers(config.dataDir);
 
 const bots = new Bots(await loadBots(config.dataDir, members), members, config.dataDir);
+const cards = new CardStore(config.dataDir);
 
 // The limit reads the engine's totals and the engine asks the limit before each request, so one is bound late.
 let spend: DailySpend | undefined;
@@ -28,6 +30,7 @@ const engine = await openOpenRouterEngine({
 	members,
 	web: productionWeb(),
 	memory: new FileMemory(config.dataDir),
+	cards,
 	learned: new LearnedNotes(config.dataDir),
 	memoryAccess: (binding) => bots.memoryAccess(binding),
 	storagePath: join(config.dataDir, "hamkey.sqlite"),
@@ -44,6 +47,7 @@ const server = createApp({
 	spend,
 	engine,
 	bots,
+	cards,
 	threads: new Threads(config.dataDir, engine, bots),
 	devIdentity: config.devIdentity,
 	webDir: config.webDir,

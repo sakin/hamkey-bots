@@ -11,9 +11,13 @@ import { sharedThreadExtension } from "./shared-thread.ts";
 import type { WebAccess } from "../web/web-access.ts";
 import { researchExtension } from "./research-tool.ts";
 import { webExtension } from "./web-tools.ts";
+import { cardsExtension } from "./card-tools.ts";
+import type { CardStore } from "../card-store.ts";
 
 /** The entry kind of a message sent through Hamkey. It records who wrote it; the model sees the input's `content`. */
 const MESSAGE_KIND = "hamkey.message";
+/** The entry kind of an answer on a Card. The Bot hears it as a structured input; the thread shows it with its author. */
+const CARD_ACTION_KIND = "hamkey.card-action";
 
 export type { CompactionSettings };
 export type PiEngineOptions = {
@@ -29,6 +33,8 @@ export type PiEngineOptions = {
 	/** Both Members, so a Bot in a shared thread knows who is in it. */
 	members: readonly { id: string; name: string }[];
 	memory: Memory;
+	/** Where Cards the Bots post are kept. */
+	cards: CardStore;
 	learned: LearnedNotes;
 	/** What a Bot may do with memory, as the Bot is defined now. */
 	memoryAccess: AccessResolver;
@@ -39,7 +45,7 @@ export type PiEngineOptions = {
 };
 
 type Block = { type: string; text?: string };
-type Entry = { id: string; kind: string; data?: unknown; model?: readonly { role: string; content: unknown }[] };
+type Entry = { id: string; kind: string; data?: unknown; model?: readonly { role: string; content: unknown; timestamp?: number }[] };
 
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
@@ -55,14 +61,14 @@ function project(value: { entries: readonly Entry[]; docs: Readonly<Record<strin
 	const messages: ChatMessage[] = [];
 	for (const entry of value.entries) {
 		const message = entry.model?.[0];
-		if (entry.kind === MESSAGE_KIND) {
+		if (entry.kind === MESSAGE_KIND || entry.kind === CARD_ACTION_KIND) {
 			const data = entry.data as { author?: string; text?: string } | undefined;
-			messages.push({ id: entry.id, role: "user", text: data?.text ?? textOf(message?.content), author: data?.author });
+			messages.push({ id: entry.id, role: "user", text: data?.text ?? textOf(message?.content), author: data?.author, at: message?.timestamp });
 		} else if (entry.kind === "pi.user" && message?.role === "user") {
-			messages.push({ id: entry.id, role: "user", text: textOf(message.content) });
+			messages.push({ id: entry.id, role: "user", text: textOf(message.content), at: message.timestamp });
 		} else if (entry.kind === "pi.assistant" && message?.role === "assistant") {
 			const text = textOf(message.content);
-			if (text !== "") messages.push({ id: entry.id, role: "assistant", text });
+			if (text !== "") messages.push({ id: entry.id, role: "assistant", text, at: message.timestamp });
 		}
 	}
 	const live = value.docs["pi.live"] as
@@ -76,6 +82,8 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 	const memoryTools = memoryExtension(options.memory, options.learned, options.memoryAccess);
 	const registry = createRegistry();
 	registry.install(memoryTools);
+	const cardTools = cardsExtension(options.cards, options.members, options.memoryAccess);
+	registry.install(cardTools);
 	const webTools = webExtension(options.web, options.memoryAccess);
 	registry.install(webTools);
 	// A research request's conversation runs with exactly these: web tools and the memory extension's access checks.
@@ -109,6 +117,26 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 		if (end.reason === "failed") options.onFailure?.(end.error);
 	});
 
+	/** Adds an input to a thread and, when its run settles, tells the thread's watchers if it ended without an answer. */
+	async function submitInput(thread: ThreadId, content: string, entry: { kind: string; data: Record<string, string> }, requestId: string) {
+		const target = await conversation(thread);
+		errors.delete(thread);
+		const submission = await target.submit({ type: "input", content, entry, requestId }, context);
+		void submission.wait(context).then(
+			(settled) => {
+				// With `afterFailedRun: "continue"` a message queued behind a failed run is still answered. An answer
+				// means the thread is not stuck, so an earlier message's error must not keep showing.
+				if (settled.status === "done") errors.delete(thread);
+				if (settled.status === "unanswered") {
+					const detail = typeof settled.detail === "string" ? settled.detail : undefined;
+					errors.set(thread, detail !== undefined && refusals.has(detail) ? detail : "The Bot could not answer. Try again.");
+				}
+				poke(thread);
+			},
+			() => {},
+		);
+	}
+
 	const errors = new Map<ThreadId, string>();
 	const listeners = new Map<ThreadId, Set<() => void>>();
 	const poke = (thread: ThreadId) => listeners.get(thread)?.forEach((l) => l());
@@ -119,7 +147,7 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 		return {
 			model: { provider: options.model.provider, modelId: spec.model ?? options.model.modelId },
 			instructions: spec.instructions,
-			tools: [...(memoryTools.tools ?? []), ...(webTools.tools ?? []), ...(researchTool.tools ?? [])].filter((t) => offered.includes(t.name)),
+			tools: [...(memoryTools.tools ?? []), ...(webTools.tools ?? []), ...(researchTool.tools ?? []), ...(cardTools.tools ?? [])].filter((t) => offered.includes(t.name)),
 		};
 	}
 
@@ -174,29 +202,15 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 		defaultModel: options.model.modelId,
 
 		async send(thread, text, requestId, author: Author, labelled) {
-			const target = await conversation(thread);
-			errors.delete(thread);
-			const submission = await target.submit(
-				{
-					type: "input",
-					content: labelled ? `${author.name}: ${text}` : text,
-					entry: { kind: MESSAGE_KIND, data: { author: author.id, text } },
-					requestId,
-				},
-				context,
-			);
-			void submission.wait(context).then(
-				(settled) => {
-					// With `afterFailedRun: "continue"` a message queued behind a failed run is still answered. An answer
-					// means the thread is not stuck, so an earlier message's error must not keep showing.
-					if (settled.status === "done") errors.delete(thread);
-					if (settled.status === "unanswered") {
-						const detail = typeof settled.detail === "string" ? settled.detail : undefined;
-						errors.set(thread, detail !== undefined && refusals.has(detail) ? detail : "The Bot could not answer. Try again.");
-					}
-					poke(thread);
-				},
-				() => {},
+			await submitInput(thread, labelled ? `${author.name}: ${text}` : text, { kind: MESSAGE_KIND, data: { author: author.id, text } }, requestId);
+		},
+
+		async sendCardAction(thread, text, requestId, action) {
+			await submitInput(
+				thread,
+				text,
+				{ kind: CARD_ACTION_KIND, data: { author: action.by, text: action.summary, card: action.card, action: action.action } },
+				requestId,
 			);
 		},
 
