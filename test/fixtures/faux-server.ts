@@ -11,6 +11,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { startHamkey } from "../harness.ts";
+import { recipeWeb } from "../scenario.ts";
 import { CRASH_TOOLS, crashTools, until } from "./crash-tools.ts";
 
 export type Step = { call?: [string, Record<string, unknown>]; text?: string; reached?: string; hold?: boolean };
@@ -25,6 +26,10 @@ export type ServerConfig = {
 	 * `reached-delivery`, so a test can kill the server between saving an answer and finishing its delivery.
 	 */
 	holdDelivery?: "before" | "after";
+	/** Leaves out the crash tools, for a test that goes on to start the same data folder without them. */
+	plain?: boolean;
+	/** The web, as one search result and its page. An empty web when absent. */
+	web?: { query: string; url: string; title: string; text: string };
 };
 
 const config = JSON.parse(await readFile(process.argv[2]!, "utf8")) as ServerConfig;
@@ -42,8 +47,8 @@ const hamkey = await startHamkey({
 	dataDir: config.dataDir,
 	extraBots: config.extraBots,
 	restartLimit: config.restartLimit,
-	extensions: [crashTools(config.control)],
-	extraTools: CRASH_TOOLS,
+	...(config.plain ? {} : { extensions: [crashTools(config.control)], extraTools: CRASH_TOOLS }),
+	web: config.web && recipeWeb(config.web.query, config.web.url, config.web.title, config.web.text),
 	wrapEngine:
 		config.holdDelivery === undefined
 			? undefined
