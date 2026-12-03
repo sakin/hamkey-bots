@@ -59,11 +59,11 @@ _Avoid_: Unsafe, tainted
 ### Cards
 
 **Card**:
-A message in a thread that a Member answers with a tap instead of typing. The server checks each Card against a fixed catalog, and a tap is sent as a structured action, so a Bot cannot fake one through text.
+A message in a thread that a Member answers on the Card itself. The server checks each Card against a fixed catalog, and an answer is sent as a structured action, so a Bot cannot fake one through text. Only answering on the Card resolves it; an ordinary thread message does not.
 _Avoid_: Button, widget, approval card
 
 **Choice Card**:
-A Card that offers a Member a few options to pick from. It is the only kind of Card in v1, and a waiting Choice Card is what sends its Member a push.
+A Card that offers a Member a few options to pick from, and lets them write their own answer instead. It is the only kind of Card in v1, and a waiting Choice Card is what sends its Member a push.
 _Avoid_: Poll, quiz
 
 ### Memory
