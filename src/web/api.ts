@@ -15,10 +15,12 @@ export type Card = {
 	answer?: string;
 	/** Name of the Member who answered. */
 	resolvedBy?: string;
+	/** The answer is saved but has not reached the Bot yet; the server keeps trying. */
+	pending?: boolean;
 };
 /** The most characters in a typed answer on a Card. The server enforces the same limit. */
 export const ANSWER_LIMIT = 300;
-export type ThreadView = { messages: ChatMessage[]; draft?: string; busy: boolean; error?: string; cards?: Card[] };
+export type ThreadView = { messages: ChatMessage[]; draft?: string; busy: boolean; error?: string; stuck?: boolean; cards?: Card[] };
 export type Me = { member: { id: string; name: string }; devMembers?: string[] };
 export type BotKind = "personal" | "household" | "common";
 export type BotSummary = { id: string; name: string; kind: BotKind; shared: boolean; editable: boolean; /** The Bot reads the web, so its answers need checking. */ web?: boolean; warning?: string };
@@ -158,6 +160,18 @@ export async function saveBot(form: BotForm, botId?: string): Promise<{ bot: Bot
 		return res.ok ? { bot: body } : { error: body.error ?? "Could not save the Bot." };
 	} catch {
 		return { error: "Could not reach the server." };
+	}
+}
+
+/** Runs a stuck thread's work again. Undefined means it was accepted; otherwise the reason it was not. */
+export async function retryThread(botId: string): Promise<string | undefined> {
+	try {
+		const res = await fetch(`/api/bots/${encodeURIComponent(botId)}/retry`, { method: "POST", headers: headers() });
+		if (res.ok) return undefined;
+		const body = await res.json().catch(() => ({}));
+		return typeof body.error === "string" ? body.error : "Could not retry. Try again.";
+	} catch {
+		return "Could not reach the server. Try again.";
 	}
 }
 

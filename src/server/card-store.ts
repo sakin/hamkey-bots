@@ -25,6 +25,8 @@ export type Card = {
 	choice?: number;
 	/** The Member's own typed answer, when they wrote one instead of tapping an option. */
 	answer?: string;
+	/** Set with an answer and removed once the Bot has it. A restart delivers every answer still marked (ADR 0013). */
+	undelivered?: true;
 };
 
 /** Most Cards that may wait for one Member, so a Bot cannot bury the Member in them. */
@@ -116,15 +118,32 @@ export class CardStore {
 		return (await this.#load()).filter((c) => c.thread === String(thread) && c.addressees.includes(memberId));
 	}
 
+	/** Answered Cards whose answer the Bot does not have yet, in the order they were answered. */
+	async undelivered(): Promise<Card[]> {
+		await this.#writes;
+		return (await this.#load()).filter((c) => c.undelivered === true).sort((a, b) => (a.resolvedAt ?? "").localeCompare(b.resolvedAt ?? ""));
+	}
+
+	/** Records that the Bot has the answer. */
+	async markDelivered(id: string): Promise<void> {
+		const delivered = await this.#change((cards) => {
+			const i = cards.findIndex((c) => c.id === id);
+			if (i === -1 || cards[i]!.undelivered !== true) return undefined;
+			const { undelivered: _, ...rest } = cards[i]!;
+			return (cards[i] = rest);
+		});
+		if (delivered !== undefined) this.#notify(delivered);
+	}
+
 	/**
-	 * Settles a waiting Card for `by`. Returns the settled Card, or undefined if it was no longer waiting (someone else got
+	 * Settles a waiting Card for `by`, with its answer marked as not yet delivered, in the same write. Returns the settled Card, or undefined if it was no longer waiting (someone else got
 	 * there first), so two answers cannot both win.
 	 */
 	async settle(id: string, status: Exclude<CardStatus, "waiting">, by: string, extra: { choice?: number; answer?: string } = {}): Promise<Card | undefined> {
 		const settled = await this.#change((cards) => {
 			const i = cards.findIndex((c) => c.id === id);
 			if (i === -1 || cards[i]!.status !== "waiting") return undefined;
-			return (cards[i] = { ...cards[i]!, status, resolvedBy: by, resolvedAt: new Date().toISOString(), ...extra });
+			return (cards[i] = { ...cards[i]!, status, resolvedBy: by, resolvedAt: new Date().toISOString(), undelivered: true, ...extra });
 		});
 		if (settled !== undefined) this.#notify(settled);
 		return settled;
