@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from "svelte";
 	import BotEditor from "./BotEditor.svelte";
+	import Markdown from "./Markdown.svelte";
 	import PrivacyNote from "./PrivacyNote.svelte";
 	import { ANSWER_LIMIT, answerCard, devMember, fetchBots, fetchMe, enablePush, followThread, pushEnabled, pushSupported, retryThread, sendMessage, setAppBadge, setDevMember, type BotDefinition, type BotSummary, type Card, type ChatMessage, type Me, type ThreadView } from "./api.ts";
 
@@ -269,15 +270,16 @@
 				{@const mine = message.role === "user" && (message.sender === undefined || message.sender.id === me?.member.id)}
 				<div class="flex flex-col {mine ? 'items-end' : 'items-start'}">
 					{#if bot?.shared && message.sender}<span class="mb-0.5 px-1 text-xs text-gray-500">{message.sender.name}</span>{/if}
-					<p
-						class="max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm leading-relaxed {mine
+					<!-- A Bot writes Markdown; what a Member typed is shown exactly as typed. -->
+					<div
+						class="max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed {mine
 							? 'bg-gray-900 text-white'
 							: message.role === 'user'
 								? 'bg-emerald-100 text-gray-900'
 								: 'bg-gray-100 text-gray-900'}"
 					>
-						{message.text}
-					</p>
+						{#if message.role === "assistant"}<Markdown text={message.text} />{:else}<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>{/if}
+					</div>
 					{#if message.untrusted}<span class="mt-0.5 px-1 text-xs text-amber-700">from the web</span>{/if}
 				</div>
 				{:else if item.card}
@@ -331,9 +333,9 @@
 				</div>
 			{:else if view.busy}
 				<div class="flex justify-start">
-					<p class="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-gray-100 px-3.5 py-2 text-sm leading-relaxed text-gray-900">
-						{view.draft ?? "…"}
-					</p>
+					<div class="max-w-[85%] rounded-2xl bg-gray-100 px-3.5 py-2 text-sm leading-relaxed text-gray-900">
+						{#if view.draft}<Markdown text={view.draft} />{:else}<p>…</p>{/if}
+					</div>
 				</div>
 			{/if}
 			{#if view.error}<p class="text-center text-sm text-red-600" role="alert">{view.error}</p>{/if}

@@ -8,6 +8,6 @@ export function primaryBotFor(member: Member): Bot {
 		name: "Primary Bot",
 		kind: "personal",
 		owner: member.id,
-		instructions: `You are ${member.name}'s Primary Bot, their front door to Hamkey, a private household assistant. Be concise, warm and practical.`,
+		instructions: `You are ${member.name}'s Primary Bot, their front door to Hamkey, a private household assistant. Be concise, warm and practical. When you confirm what you saved, or are asked who can see something, answer from "Who can see this thread and what you remember" and claim nothing else.`,
 	};
 }

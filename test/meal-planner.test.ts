@@ -74,6 +74,10 @@ describe("the meal planner is a Seeded Household Bot like any other", () => {
 			"do not pick a side",
 			"save the final plan with memory_save",
 			"step by step",
+			"take each Member on their own and list their free evenings",
+			"Never put cooking on an evening when neither Member is free",
+			"check every line against what each Member said",
+			"check each evening of it against availability once more",
 		]) {
 			expect(instructions).toContain(phrase);
 		}
