@@ -35,8 +35,9 @@ A Bot may get a consult tool that sends a question to another Bot. It should be 
 ## Open questions
 
 1. **Default visibility.** The owner leans towards public by default, with a few private Bots. This is not decided.
-2. **Where a public Bot's facts are saved.** Options include the owner's personal memory, the household, or the partner's scope when the partner uses the Bot. Not decided.
+2. **Where a public Bot's facts are saved.** Main option: the Bot's own Bot scope, visible to everyone who can use or consult it. Other options: the owner's personal memory, the household, or the partner's scope when the partner uses the Bot. Not decided.
 3. **Changing visibility after creation.** Whether a Member can flip a Bot between private and public after it exists, and what happens to its existing threads and facts when they do. Not decided.
+4. **Partner's permissions on a public Personal Bot.** Whether a partner using the Bot is read-only, or may use actions the owner permits. Not decided.
 
 ## Not decided for v1
 
