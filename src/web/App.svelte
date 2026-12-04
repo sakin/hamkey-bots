@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { onMount, tick } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import BotEditor from "./BotEditor.svelte";
-	import { ANSWER_LIMIT, answerCard, devMember, fetchBots, fetchMe, followThread, retryThread, sendMessage, setDevMember, type BotDefinition, type BotSummary, type Card, type ChatMessage, type Me, type ThreadView } from "./api.ts";
+	import PrivacyNote from "./PrivacyNote.svelte";
+	import { ANSWER_LIMIT, answerCard, devMember, fetchBots, fetchMe, enablePush, followThread, pushEnabled, pushSupported, retryThread, sendMessage, setAppBadge, setDevMember, type BotDefinition, type BotSummary, type Card, type ChatMessage, type Me, type ThreadView } from "./api.ts";
 
 	let me = $state<Me | undefined>();
 	let refused = $state(false);
@@ -41,6 +42,11 @@
 	/** What the form is doing: nothing, creating a Bot, or editing the current one. */
 	let editing = $state<"create" | "edit" | undefined>();
 	let scroller: HTMLElement | undefined = $state();
+	let showPrivacy = $state(false);
+	/** Whether to offer notifications on this device, and why turning them on failed. */
+	let offerPush = $state(false);
+	let pushError = $state<string | undefined>();
+	const waitingTotal = $derived(bots.reduce((sum, b) => sum + (b.waiting ?? 0), 0));
 
 	const bot = $derived(bots.find((b) => b.id === botId));
 
@@ -61,9 +67,43 @@
 		botId = saved.id;
 	}
 
+	// Badges come with the Bot list. The open thread's stream shows its own Cards changing; a slow check, and one when
+	// the app is brought back to the front, catch Cards in other threads.
+	async function refreshBadges() {
+		const found = await fetchBots();
+		if (found !== undefined) bots = found;
+	}
+
 	onMount(() => {
 		load();
+		if (pushSupported()) pushEnabled().then((on) => (offerPush = !on));
+		const refresh = () => {
+			if (me && document.visibilityState === "visible") void refreshBadges();
+		};
+		const timer = setInterval(refresh, 20_000);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", refresh);
+		};
 	});
+
+	const cardStates = $derived((view.cards ?? []).map((c) => `${c.id}:${c.status}`).join());
+	$effect(() => {
+		cardStates;
+		untrack(() => {
+			if (me) void refreshBadges();
+		});
+	});
+
+	$effect(() => {
+		if (me) setAppBadge(waitingTotal);
+	});
+
+	async function turnOnPush() {
+		pushError = await enablePush();
+		if (pushError === undefined) offerPush = false;
+	}
 
 	// Switching Bots follows that Bot's thread; the server keeps each one, so nothing is lost by leaving.
 	$effect(() => {
@@ -129,8 +169,9 @@
 				</p>{/if}
 		</div>
 		<div class="flex items-center gap-2">
+			{#if waitingTotal > 0}<span class="rounded-full bg-red-600 px-2 py-0.5 text-xs font-medium text-white" role="status">{waitingTotal} waiting</span>{/if}
 			{#if !online}<span class="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Reconnecting…</span>{/if}
-			{#if bot?.editable && !editing}
+			{#if bot?.editable && !editing && !showPrivacy}
 				<button type="button" onclick={() => (editing = "edit")} class="rounded border border-gray-300 px-2 py-1 text-xs">Edit</button>
 			{/if}
 			{#if import.meta.env.DEV}
@@ -152,34 +193,64 @@
 			<p>Hamkey doesn't recognise this device. Open it from a Tailscale account that belongs to the household.</p>
 		</main>
 	{:else}
-		<nav class="flex gap-2 overflow-x-auto border-b border-gray-200 px-3 py-2" aria-label="Bots">
-			{#each bots as b (b.id)}
+		<nav class="flex items-center border-b border-gray-200" aria-label="Bots">
+			<div class="flex min-w-0 flex-1 gap-2 overflow-x-auto px-3 py-2">
+				{#each bots as b (b.id)}
+					<button
+						type="button"
+						onclick={() => {
+							botId = b.id;
+							showPrivacy = false;
+						}}
+						aria-current={b.id === botId ? "true" : undefined}
+						class="shrink-0 rounded-full border px-3 py-1.5 text-sm {b.id === botId ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 text-gray-700'}"
+					>
+						{b.name}
+						<span class="text-xs opacity-70">{b.shared ? "shared" : b.kind}</span>
+						{#if b.waiting}<span class="ml-1 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-medium text-white" aria-label="{b.waiting} waiting for you">{b.waiting}</span>{/if}
+					</button>
+				{/each}
 				<button
 					type="button"
-					onclick={() => (botId = b.id)}
-					aria-current={b.id === botId ? "true" : undefined}
-					class="shrink-0 rounded-full border px-3 py-1.5 text-sm {b.id === botId ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 text-gray-700'}"
+					onclick={() => {
+						editing = "create";
+						showPrivacy = false;
+					}}
+					aria-label="Create a Bot"
+					class="shrink-0 rounded-full border border-dashed border-gray-400 px-3 py-1.5 text-sm text-gray-700"
 				>
-					{b.name}
-					<span class="text-xs opacity-70">{b.shared ? "shared" : b.kind}</span>
+					+ New
 				</button>
-			{/each}
+			</div>
+			<!-- Outside the scrolling list, so it is on screen however many Bots there are. -->
 			<button
 				type="button"
-				onclick={() => (editing = "create")}
-				aria-label="Create a Bot"
-				class="shrink-0 rounded-full border border-dashed border-gray-400 px-3 py-1.5 text-sm text-gray-700"
+				onclick={() => {
+					showPrivacy = true;
+					editing = undefined;
+				}}
+				aria-current={showPrivacy ? "page" : undefined}
+				class="shrink-0 border-l border-gray-200 px-3 py-2 text-sm text-gray-600 underline"
 			>
-				+ New
+				Privacy
 			</button>
 		</nav>
+		{#if offerPush && !showPrivacy}
+			<div class="flex items-center justify-between gap-2 bg-gray-50 px-4 py-2 text-sm">
+				<span>Get a notification when a Choice Card is waiting for you.</span>
+				<button type="button" onclick={turnOnPush} class="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 text-xs">Enable notifications</button>
+			</div>
+			{#if pushError}<p class="px-4 py-1 text-center text-xs text-red-600" role="alert">{pushError}</p>{/if}
+		{/if}
 		{#if bot?.warning}
 			<p class="bg-amber-50 px-4 py-2 text-center text-sm text-amber-800" role="status">{bot.warning}</p>
 		{/if}
 		{#if botsFailed}
 			<p class="px-4 py-2 text-center text-sm text-red-600" role="alert">Could not load your Bots. Reload to try again.</p>
 		{/if}
-		{#if editing}
+		{#if showPrivacy}
+			<PrivacyNote onclose={() => (showPrivacy = false)} />
+		{:else if editing}
 			{#key `${editing}:${botId}`}
 				<BotEditor botId={editing === "edit" ? botId : undefined} onsaved={saved} oncancel={() => (editing = undefined)} />
 			{/key}

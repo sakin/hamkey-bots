@@ -12,6 +12,8 @@ import { loadMembers } from "./members.ts";
 import { productionWeb } from "./web/brave.ts";
 import { DailySpend } from "./spend.ts";
 import { Threads } from "./threads.ts";
+import { Push } from "./push.ts";
+import { loadVapid, WebPushSender } from "./web-push-sender.ts";
 
 const config = loadConfig();
 if (!process.env.OPENROUTER_API_KEY) console.warn("OPENROUTER_API_KEY is not set: Bots cannot answer until it is.");
@@ -46,7 +48,12 @@ const engine = await openOpenRouterEngine({
 spend = new DailySpend({ dataDir: config.dataDir, limitUsd: config.dailyLimitUsd, total: () => engine.totalSpend() });
 // Work the last process left unfinished continues now that the limit it is checked against is in place.
 engine.resume();
+if (!process.env.HAMKEY_PUSH_SUBJECT) console.warn("HAMKEY_PUSH_SUBJECT is not set: some push services, Apple among them, may refuse pushes sent with the placeholder contact.");
+const vapid = await loadVapid(config.dataDir);
+const push = new Push({ dataDir: config.dataDir, sender: new WebPushSender(vapid, config.pushSubject), publicKey: vapid.publicKey });
+push.watch(cards);
 const server = createApp({
+	push,
 	members,
 	spend,
 	engine,

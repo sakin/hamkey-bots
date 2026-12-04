@@ -10,6 +10,8 @@ export type Config = {
 	model: { provider: string; modelId: string };
 	/** Most US dollars Bots may spend on models in one day (the server's local day). Zero refuses all model work. */
 	dailyLimitUsd: number;
+	/** The contact, mailto: or https:, that push services may use to reach the Operator (RFC 8292). */
+	pushSubject: string;
 	/** Directory of the built web app; absent in tests. */
 	webDir?: string;
 };
@@ -44,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		devIdentity,
 		model: { provider: "openrouter", modelId: env.HAMKEY_MODEL || DEFAULT_MODEL },
 		dailyLimitUsd: dailyLimit(env.HAMKEY_DAILY_LIMIT_USD),
+		pushSubject: env.HAMKEY_PUSH_SUBJECT || "mailto:operator@example.com",
 		webDir: resolve(env.HAMKEY_WEB_DIR ?? "dist/web"),
 	};
 }
