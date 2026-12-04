@@ -8,6 +8,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { Author, ChatEngine, ChatMessage, ParkedTask, RequestGate, ThreadId, ThreadSpec, ThreadView } from "./engine.ts";
 import { gatedProvider } from "./gated-provider.ts";
 import { sharedThreadExtension } from "./shared-thread.ts";
+import { visibilityExtension } from "./visibility.ts";
 import type { WebAccess } from "../web/web-access.ts";
 import { researchExtension } from "./research-tool.ts";
 import { webExtension } from "./web-tools.ts";
@@ -52,7 +53,7 @@ export type PiEngineOptions = {
 };
 
 type Block = { type: string; text?: string };
-type Entry = { id: string; kind: string; data?: unknown; model?: readonly { role: string; content: unknown; timestamp?: number }[] };
+type Entry = { id: string; kind: string; data?: unknown; model?: readonly { role: string; content: unknown; timestamp?: number; stopReason?: string }[] };
 
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
@@ -74,15 +75,19 @@ function project(value: { entries: readonly Entry[]; docs: Readonly<Record<strin
 		} else if (entry.kind === "pi.user" && message?.role === "user") {
 			messages.push({ id: entry.id, role: "user", text: textOf(message.content), at: message.timestamp });
 		} else if (entry.kind === "pi.assistant" && message?.role === "assistant") {
+			// Pi Durable keeps every attempt in the transcript. One a crash or an abort cut off is `aborted`, and a failed
+			// one is `error`; both are incomplete, pi-ai leaves them out of what the model is sent, and so does the thread.
+			if (message.stopReason === "aborted" || message.stopReason === "error") continue;
 			const text = textOf(message.content);
-			if (text !== "") messages.push({ id: entry.id, role: "assistant", text, at: message.timestamp });
+			// A reply that only calls tools often carries a new line or two of text, which would draw an empty bubble.
+			if (text.trim() !== "") messages.push({ id: entry.id, role: "assistant", text, at: message.timestamp });
 		}
 	}
 	const live = value.docs["pi.live"] as
 		| { run?: unknown; generation?: { message?: { content?: unknown } } }
 		| undefined;
 	const draft = textOf(live?.generation?.message?.content);
-	return { messages, draft: draft === "" ? undefined : draft, busy: live?.run !== undefined };
+	return { messages, draft: draft.trim() === "" ? undefined : draft, busy: live?.run !== undefined };
 }
 
 export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine> {
@@ -101,6 +106,7 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 	});
 	registry.install(researchTool);
 	registry.install(sharedThreadExtension(options.members));
+	registry.install(visibilityExtension(options.members, options.memoryAccess));
 	for (const extension of options.extensions ?? []) registry.install(extension);
 	// Refusals the gate gave, so a run that failed on one shows the Member its words rather than a generic error.
 	const refusals = new Set<string>();

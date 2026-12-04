@@ -43,7 +43,8 @@ export function memoryExtension(memory: Memory, learned: LearnedNotes, resolve: 
 	// a crash the model is told the call was interrupted and can check with `memory_search`.
 	const save = defineTool({
 		name: "memory_save",
-		description: "Remember a fact for later conversations. Use it when the Member asks you to remember something.",
+		description:
+			"Remember a fact for later conversations. Use it when the Member asks you to remember something. Where it goes is fixed by the kind of Bot you are, and you cannot choose: a Personal Bot saves to its own Member's personal memory, which the other Member never reads; a Household Bot saves to household memory, which both Members' Personal Bots read too; a Common Bot saves to its own memory for the Member of this thread alone.",
 		parameters: Type.Object({ fact: Type.String({ minLength: 1, description: "One fact, in a plain sentence." }) }),
 		async execute(args, api, context) {
 			const access = await accessOf(api, api.conversationId, context);

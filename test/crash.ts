@@ -30,7 +30,7 @@ export async function eventually<T>(check: () => Promise<T | false | undefined> 
 }
 
 export type Messages = { id: string; role: string; text: string }[];
-export type View = { messages: Messages; busy: boolean; error?: string; stuck?: boolean; cards: { id: string; type: string; status: string; choice?: number; answer?: string; pending?: boolean; fields: Record<string, unknown> }[] };
+export type View = { messages: Messages; draft?: string; busy: boolean; error?: string; stuck?: boolean; cards: { id: string; type: string; status: string; choice?: number; answer?: string; pending?: boolean; fields: Record<string, unknown> }[] };
 
 /** One server process on a data folder. Kill it with `kill()`; the test cleans up the rest. */
 export class Server {

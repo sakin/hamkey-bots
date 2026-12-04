@@ -2,7 +2,7 @@
  * Browser smoke test of the main flow. It is a script, not part of `vitest run`, so the normal suite stays fast and needs
  * no browser. Run it with `npm run test:smoke`. It builds the web app, starts a real Hamkey server in this process on a
  * random port (faux model, temporary data folder, development identity, the built app served from `dist/web`), and drives
- * a phone-sized browser through `agent-browser`: see the Bots, talk to the Primary Bot, ask the Meal Planner in its
+ * a phone-sized browser through `agent-browser`: see the Bots, talk to the Primary Bot, see a hostile Markdown reply drawn safely, ask the Meal Planner in its
  * shared thread, answer the Choice Card it posts, and open the Privacy note. It exits non-zero on any failure, and always
  * closes its own browser session and stops its server.
  */
@@ -18,6 +18,15 @@ const REPLY = "Hello Ann, I am your Primary Bot and I am running on a scripted m
 const QUESTION = "Ann, which evenings are you free?";
 const ASKED = "Ann, pick your evenings on the card.";
 const THANKS = "Thanks, Ann. Planning around Tuesday and Thursday.";
+/** A reply as a model writes it, with what a page on the web might try to slip into it. `.invalid` never resolves. */
+const MARKDOWN = [
+	"## Risotto",
+	"**Rice** and *stock*",
+	"- stir\n- taste",
+	"| Day | Dinner |\n|---|---|\n| Tue | curry |",
+	'<img src="https://tracker.invalid/raw.png" onerror="window.pwned=1"><script>window.pwned=2</script>',
+	"![chart](https://tracker.invalid/md.png) [tap](javascript:window.pwned=3) [bank.invalid](https://evil.invalid/x)",
+].join("\n\n");
 
 /** The CLI is pinned by mise; use it from the PATH when mise has put it there, otherwise through `mise exec`. */
 const cli = (() => {
@@ -66,6 +75,15 @@ try {
 	h.faux.setResponses([reply(REPLY)]);
 	await send("Hello there");
 	await expectText(REPLY, "the Primary Bot's scripted reply appears");
+
+	h.faux.setResponses([reply(MARKDOWN)]);
+	await send("A recipe please");
+	const bubble = `[...document.querySelectorAll("main h2")].find((h) => h.innerText === "Risotto")?.parentElement`;
+	await expectPage(`(() => { const b = ${bubble}; return b && b.querySelector("strong") && b.querySelector("em") && b.querySelectorAll("li").length === 2 && b.querySelector("td") && !b.innerText.includes("**") })()`, "Markdown is drawn, not shown raw");
+	await expectPage(`(() => { const b = ${bubble}; return b.innerText.includes("<script>window.pwned=2</script>") && !b.querySelector("img, script, iframe") && window.pwned === undefined })()`, "raw HTML and scripts stay text");
+	await expectPage(`[...${bubble}.querySelectorAll("a")].map((a) => a.getAttribute("href")).join() === "https://tracker.invalid/md.png,https://evil.invalid/x"`, "only safe links are kept");
+	await expectPage(`performance.getEntriesByType("resource").every((e) => !e.name.includes(".invalid"))`, "nothing remote is loaded");
+	await expectPage(`document.documentElement.scrollWidth <= window.innerWidth`, "no sideways scroll at phone width");
 
 	h.faux.setResponses([call("ask_choice", { question: QUESTION, options: ["Tue and Thu", "Weekends only"], member: "Ann" }), reply(ASKED)]);
 	// The button's name includes its kind, "shared".
