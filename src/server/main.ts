@@ -26,6 +26,8 @@ for (const id of await seedBots(config.dataDir)) console.log(`Seeded Bot ${id} a
 
 const bots = new Bots(await loadBots(config.dataDir, members), members, config.dataDir);
 const cards = new CardStore(config.dataDir);
+const learned = new LearnedNotes(config.dataDir);
+await learned.setAsideShared(bots.commonIds());
 
 // The limit reads the engine's totals and the engine asks the limit before each request, so one is bound late.
 let spend: DailySpend | undefined;
@@ -35,7 +37,7 @@ const engine = await openOpenRouterEngine({
 	web: productionWeb(),
 	memory: new FileMemory(config.dataDir),
 	cards,
-	learned: new LearnedNotes(config.dataDir),
+	learned,
 	memoryAccess: (binding) => bots.memoryAccess(binding),
 	storagePath: join(config.dataDir, "hamkey.sqlite"),
 	modelId: config.model.modelId,

@@ -52,6 +52,7 @@ export async function startHamkey(options: { devIdentity?: string; webDir?: stri
 	const cards = new CardStore(dataDir);
 	const learned = new LearnedNotes(dataDir);
 	const bots = new Bots(await loadBots(dataDir, [ann, ben]), [ann, ben], dataDir);
+	await learned.setAsideShared(bots.commonIds());
 	const faux = fauxProvider({
 		tokensPerSecond: 400,
 		models:

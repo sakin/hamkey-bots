@@ -18,8 +18,7 @@
 		<h3 class="font-semibold">Between the two of you</h3>
 		<ul class="list-disc space-y-1 pl-5">
 			<li>Your Personal Bots and your threads with them are yours. The other Member cannot open them, and their Bots do not read your personal memory.</li>
-			<li>A Common Bot, such as the Research Bot, gives each of you a private thread. The Research Bot has no memory; other Common Bots remember facts for each of you separately.</li>
-			<li>A Common Bot other than the Research Bot has one set of notes about how it works, which it uses in both of your threads.</li>
+			<li>A Common Bot, such as the Research Bot, gives each of you a private thread. The Research Bot has no memory; other Common Bots remember facts, and keep their notes about how to work with you, for each of you separately.</li>
 			<li>In a shared thread both of you see every message, and every answer given on a Card there. What a Household Bot remembers from it goes to household memory, which your Personal Bots read too.</li>
 		</ul>
 	</section>

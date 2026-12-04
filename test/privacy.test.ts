@@ -131,3 +131,33 @@ describe("the meal planner and a Member's personal memory", () => {
 		expect((await h.memory.loadSummary([ann.scope])).map((f) => f.text)).toEqual([ANN_SECRET]);
 	}, 60_000);
 });
+
+describe("a Common Bot's learned notes", () => {
+	const TUTOR = { id: "tutor", name: "Tutor", kind: "common", instructions: "Tutor." };
+	const MARKER = "ANN-NOTE-HERON-5519";
+	const HEADING = "Your own notes from earlier conversations";
+
+	it("written in one Member's thread never reach the other Member's model request", async () => {
+		hamkey = await startHamkey({ extraBots: [TUTOR] });
+		const h = hamkey;
+		const { ann, ben } = h;
+		// Both threads exist before the note is written, so neither is spared by starting late.
+		await say(h, ben, "Hello", [], TUTOR.id);
+		const wrote = await say(h, ann, "Note how I like it", [call("learned_update", { notes: MARKER })], TUTOR.id);
+		expect(wrote.prompts.at(-1)).toContain("Notes updated.");
+
+		// Ben's thread, including the requests after Ben's own rewrite of his notes.
+		const bens = [
+			...(await say(h, ben, "What have you noted?", [], TUTOR.id)).prompts,
+			...(await say(h, ben, "Note mine", [call("learned_update", { notes: "BEN-NOTE" })], TUTOR.id)).prompts,
+			...(await say(h, ben, "And now?", [], TUTOR.id)).prompts,
+		];
+		expect(bens.length).toBeGreaterThanOrEqual(4);
+		for (const prompt of bens) expect(prompt).not.toContain(MARKER);
+		expect(bens.at(-1)).toContain(`${HEADING}:\\nBEN-NOTE`);
+
+		const next = await say(h, ann, "Again", [], TUTOR.id);
+		expect(next.prompts[0]).toContain(`${HEADING}:\\n${MARKER}`);
+		expect(next.prompts[0]).not.toContain("BEN-NOTE");
+	});
+});
