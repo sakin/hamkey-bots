@@ -1,11 +1,11 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels, type Provider } from "@earendil-works/pi-ai";
-import { type CompactionSettings, createRegistry, Harness } from "@earendil-works/pi-durable";
+import { type CompactionSettings, createRegistry, type Extension, Harness } from "@earendil-works/pi-durable";
 import type { LearnedNotes } from "../memory/learned-notes.ts";
 import type { Memory } from "../memory/memory.ts";
 import { type AccessResolver, BindingDoc, memoryExtension } from "./memory-tools.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { Author, ChatEngine, ChatMessage, RequestGate, ThreadId, ThreadSpec, ThreadView } from "./engine.ts";
+import type { Author, ChatEngine, ChatMessage, ParkedTask, RequestGate, ThreadId, ThreadSpec, ThreadView } from "./engine.ts";
 import { gatedProvider } from "./gated-provider.ts";
 import { sharedThreadExtension } from "./shared-thread.ts";
 import type { WebAccess } from "../web/web-access.ts";
@@ -40,6 +40,13 @@ export type PiEngineOptions = {
 	memoryAccess: AccessResolver;
 	/** The web, for the Research Bot's tools alone (ADR 0004). */
 	web: WebAccess;
+	/**
+	 * Test-only: more extensions to install. Their tools are offered to a thread when its Bot's access lists them by
+	 * name, so a test can add a tool that records or blocks, to prove what a crash does to a tool that is not replay-safe.
+	 */
+	extensions?: readonly Extension[];
+	/** How many crashes in a row park a task until a Member retries it. Pi Durable's default (5) when absent; tests lower it. */
+	restartLimit?: number;
 	/** Called once if the store fails and the runtime shuts itself down; the process should exit so it is restarted. */
 	onFailure?: (error: unknown) => void;
 };
@@ -94,6 +101,7 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 	});
 	registry.install(researchTool);
 	registry.install(sharedThreadExtension(options.members));
+	for (const extension of options.extensions ?? []) registry.install(extension);
 	// Refusals the gate gave, so a run that failed on one shows the Member its words rather than a generic error.
 	const refusals = new Set<string>();
 	const gate: RequestGate = async () => {
@@ -103,19 +111,47 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 	};
 	const models = createModels();
 	models.setProvider(gatedProvider(options.provider, gate));
+	const storage = await openNodeSqliteStorage(options.storagePath);
 	const harness = await Harness.open(
-		await openNodeSqliteStorage(options.storagePath),
+		storage,
 		{
 			models,
 			registry,
-			settings: { followUpMode: "all", afterFailedRun: "continue", compaction: { enabled: true, ...options.compaction } },
+			settings: { followUpMode: "all", afterFailedRun: "continue", restartLimit: options.restartLimit, compaction: { enabled: true, ...options.compaction } },
 		},
 		context,
 	);
-	harness.resume();
 	void harness.closed.then((end) => {
 		if (end.reason === "failed") options.onFailure?.(end.error);
 	});
+
+	/**
+	 * The thread a conversation belongs to: itself, or the thread whose research call owns it. Walks the owner links Pi
+	 * Durable keeps, so a task parked inside a research conversation is found from its caller's thread.
+	 */
+	async function threadOf(id: string): Promise<string> {
+		let current = id;
+		for (let depth = 0; depth < 8; depth++) {
+			const found = await harness.conversation(current as never, context);
+			if (found === undefined) return current;
+			const state = await found.viewState(context);
+			const owner = (state.value as unknown as { conversation: { owner?: { conversationId: string } } }).conversation.owner;
+			state.dispose();
+			if (owner === undefined) return current;
+			current = String(owner.conversationId);
+		}
+		return current;
+	}
+
+	async function parkedTasks(thread: ThreadId): Promise<ParkedTask[]> {
+		const { tasks } = await harness.inspect(context);
+		const found: ParkedTask[] = [];
+		for (const task of tasks) {
+			if (task.state.kind !== "blocked" || task.state.reason !== "restart_limit") continue;
+			if ((await threadOf(String(task.record.conversationId))) === String(thread)) found.push({ id: String(task.record.id) });
+		}
+		return found;
+	}
 
 	/** Adds an input to a thread and, when its run settles, tells the thread's watchers if it ended without an answer. */
 	async function submitInput(thread: ThreadId, content: string, entry: { kind: string; data: Record<string, string> }, requestId: string) {
@@ -147,7 +183,7 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 		return {
 			model: { provider: options.model.provider, modelId: spec.model ?? options.model.modelId },
 			instructions: spec.instructions,
-			tools: [...(memoryTools.tools ?? []), ...(webTools.tools ?? []), ...(researchTool.tools ?? []), ...(cardTools.tools ?? [])].filter((t) => offered.includes(t.name)),
+			tools: [...(memoryTools.tools ?? []), ...(webTools.tools ?? []), ...(researchTool.tools ?? []), ...(cardTools.tools ?? []), ...(options.extensions ?? []).flatMap((e) => e.tools ?? [])].filter((t) => offered.includes(t.name)),
 		};
 	}
 
@@ -215,6 +251,31 @@ export async function openPiEngine(options: PiEngineOptions): Promise<ChatEngine
 		},
 
 		view,
+
+		resume() {
+			harness.resume();
+		},
+
+		parkedTasks,
+
+		async retryParked(thread) {
+			const parked = await parkedTasks(thread);
+			for (const task of parked) await harness.retryTask(task.id as never, context);
+			// Retrying commits nothing a thread's view shows until the work does, so its watchers are told here.
+			if (parked.length > 0) poke(thread);
+			return parked.length;
+		},
+
+		async conversationCount() {
+			let count = 0;
+			let cursor;
+			do {
+				const page: Awaited<ReturnType<typeof storage.scanConversations>> = await storage.scanConversations({}, 100, cursor, context);
+				count += page.items.length;
+				cursor = page.next;
+			} while (cursor !== undefined);
+			return count;
+		},
 
 		async subscribe(thread, listener) {
 			const state = await (await conversation(thread)).viewState(context);

@@ -8,6 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { type Bot, type BotKind, type BotInput, type Bots, InvalidBot } from "./bots.ts";
 import type { ChatEngine, ThreadView } from "./chat/engine.ts";
 import { BOT_TOOLS, DEFAULT_TOOLS } from "./memory/access.ts";
+import { CardDelivery } from "./card-delivery.ts";
 import type { Card, CardStore } from "./card-store.ts";
 import { validateAnswer } from "./cards.ts";
 import { resolveMember } from "./identity.ts";
@@ -37,6 +38,7 @@ const KEEP_ALIVE_MS = 25_000;
 /** Builds the HTTP server. It does not listen; `listenLocal` does, and only on the loopback interface. */
 export function createApp(options: AppOptions): Server {
 	const { engine, threads, bots, cards } = options;
+	const delivery = new CardDelivery({ members: options.members, engine, bots, threads, cards });
 
 	const api = new Hono<Env>();
 
@@ -151,6 +153,8 @@ export function createApp(options: AppOptions): Server {
 		choice: card.choice,
 		answer: card.answer,
 		resolvedBy: options.members.find((m) => m.id === card.resolvedBy)?.name,
+		// The answer is saved but the Bot does not have it yet.
+		pending: card.undelivered,
 	});
 
 	/**
@@ -159,6 +163,8 @@ export function createApp(options: AppOptions): Server {
 	 */
 	const present = async (view: ThreadView, bot: Bot, thread: string, viewer: Member) => ({
 		...view,
+		// Work parked after repeated crashes would sit busy forever, so the Member is told and offered a retry.
+		stuck: (await engine.parkedTasks(thread)).length > 0 ? true : undefined,
 		messages: view.messages.map(({ author, ...m }) => {
 			const member = author === undefined ? undefined : options.members.find((x) => x.id === author);
 			const sender = m.role === "assistant" ? { id: bot.id, name: bot.name } : member && { id: member.id, name: member.name };
@@ -194,49 +200,35 @@ export function createApp(options: AppOptions): Server {
 		const found = await threads.mainThread(member, card.botId);
 		if (found === undefined || String(found.thread) !== card.thread) return notFound(c);
 
-		let answer: { status: "chosen"; choice: number; summary: string; content: string } | { status: "answered"; answer: string; summary: string; content: string };
+		let answer: { status: "chosen"; extra: { choice: number } } | { status: "answered"; extra: { answer: string } };
 		if (action === "choose") {
 			const choice = body.option;
 			if (!Number.isInteger(choice) || choice < 0 || choice >= card.fields.options.length) return c.json({ error: "Pick one of the options" }, 400);
-			const picked = card.fields.options[choice]!;
-			answer = {
-				status: "chosen",
-				choice,
-				summary: `Chose: ${picked}`,
-				content: `${member.name} chose: ${picked} (answering "${card.fields.question}")`,
-			};
+			answer = { status: "chosen", extra: { choice } };
 		} else {
-			let text: string;
 			try {
-				text = validateAnswer(body.text);
+				answer = { status: "answered", extra: { answer: validateAnswer(body.text) } };
 			} catch (error) {
 				return c.json({ error: error instanceof Error ? error.message : "Answer is not valid" }, 400);
 			}
-			answer = {
-				status: "answered",
-				answer: text,
-				summary: `Answered: ${text}`,
-				content: `${member.name} answered "${text}" (to "${card.fields.question}")`,
-			};
 		}
 		// The answer wakes the Bot, so it is refused like a message once the daily limit is reached, and the Card stays waiting.
 		const refusal = await options.spend.refusal();
 		if (refusal !== undefined) return c.json({ error: refusal }, 429);
-		const settled = await cards.settle(
-			card.id,
-			answer.status,
-			member.id,
-			answer.status === "chosen" ? { choice: answer.choice } : { answer: answer.answer },
-		);
+		const settled = await cards.settle(card.id, answer.status, member.id, answer.extra);
 		if (settled === undefined) return taken();
-		await engine.configure(found.thread, specFor(found.bot, found.memberId));
-		await engine.sendCardAction(found.thread, answer.content, `card:${card.id}`, {
-			card: card.id,
-			action,
-			by: member.id,
-			summary: answer.summary,
-		});
-		return c.json({ ok: true });
+		// The answer is safe on the Card from here on. If the Bot cannot be told now, it will be later, so this is not an error.
+		return (await delivery.deliver(settled)) ? c.json({ ok: true }) : c.json({ ok: true, pending: true }, 202);
+	});
+
+	/**
+	 * Runs a stuck thread's parked work again. Behind the same ownership check as messages: a Bot the Member may not use
+	 * answers 404, and a thread with nothing parked answers 409.
+	 */
+	api.post("/bots/:bot/retry", async (c) => {
+		const found = await threads.mainThread(c.get("member"), c.req.param("bot"));
+		if (found === undefined) return notFound(c);
+		return (await engine.retryParked(found.thread)) === 0 ? c.json({ error: "Nothing is stuck" }, 409) : c.json({ ok: true }, 202);
 	});
 
 	api.post(
@@ -316,7 +308,11 @@ export function createApp(options: AppOptions): Server {
 	});
 
 	// pi-ai makes its own outbound fetch calls, so leave the global Request and Response alone.
-	return createAdaptorServer({ fetch: app.fetch, overrideGlobalObjects: false }) as Server;
+	const server = createAdaptorServer({ fetch: app.fetch, overrideGlobalObjects: false }) as Server;
+	// Answers the last process saved but never got to a Bot are delivered now.
+	void delivery.recover();
+	server.on("close", () => delivery.stop());
+	return server;
 }
 
 /** Hamkey listens on loopback only, so identity headers cannot be forged from the network. */

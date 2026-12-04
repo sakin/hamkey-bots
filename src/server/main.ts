@@ -44,6 +44,8 @@ const engine = await openOpenRouterEngine({
 	},
 });
 spend = new DailySpend({ dataDir: config.dataDir, limitUsd: config.dailyLimitUsd, total: () => engine.totalSpend() });
+// Work the last process left unfinished continues now that the limit it is checked against is in place.
+engine.resume();
 const server = createApp({
 	members,
 	spend,
