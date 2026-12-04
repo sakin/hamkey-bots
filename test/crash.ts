@@ -85,7 +85,7 @@ export class Crashes {
 	}
 
 	/** Starts a server on the folders and waits until it listens. `script` is what the model says, request by request. */
-	async start(folders: { dataDir: string; control: string }, script: Step[], more: Partial<Pick<ServerConfig, "extraBots" | "restartLimit" | "holdDelivery">> = {}): Promise<Server> {
+	async start(folders: { dataDir: string; control: string }, script: Step[], more: Partial<Pick<ServerConfig, "extraBots" | "restartLimit" | "holdDelivery" | "plain" | "web">> = {}): Promise<Server> {
 		await mkdir(folders.control, { recursive: true });
 		const file = join(folders.control, `config-${this.#children.length}.json`);
 		await writeFile(file, JSON.stringify({ ...folders, script, ...more } satisfies ServerConfig));
