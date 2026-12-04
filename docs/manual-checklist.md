@@ -7,7 +7,7 @@ Do the steps in order, tick a box when the expected result happened, and write a
 ## 0. Before you start
 
 - [ ] The server runs in production mode (`npm run build`, then `npm start` or your service). `HAMKEY_DEV_IDENTITY` is **not** set, and the start-up log does not say "dev identity".
-- [ ] `OPENROUTER_API_KEY`, `BRAVE_SEARCH_API_KEY` and `HAMKEY_PUSH_SUBJECT` (a real `mailto:` address of yours) are set. The start-up log warns about none of them.
+- [ ] `OPENROUTER_API_KEY`, `EXA_API_KEY` and `HAMKEY_PUSH_SUBJECT` (a real `mailto:` address of yours) are set. The start-up log warns about none of them and says `Search provider exa`. (With `HAMKEY_SEARCH_PROVIDER=brave`, set `BRAVE_SEARCH_API_KEY` instead.)
 - [ ] `<data folder>/members.json` lists both Members with the Tailscale login each one uses.
 
 ## 1. Tailscale identity

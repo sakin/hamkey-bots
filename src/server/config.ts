@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { type SearchProviderName, searchProviderName } from "./web/production-web.ts";
 
 export type Config = {
 	port: number;
@@ -12,6 +13,8 @@ export type Config = {
 	dailyLimitUsd: number;
 	/** The contact, mailto: or https:, that push services may use to reach the Operator (RFC 8292). */
 	pushSubject: string;
+	/** The service the Research Bot searches the web with (ADR 0015). */
+	searchProvider: SearchProviderName;
 	/** Directory of the built web app; absent in tests. */
 	webDir?: string;
 };
@@ -47,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		model: { provider: "openrouter", modelId: env.HAMKEY_MODEL || DEFAULT_MODEL },
 		dailyLimitUsd: dailyLimit(env.HAMKEY_DAILY_LIMIT_USD),
 		pushSubject: env.HAMKEY_PUSH_SUBJECT || "mailto:operator@example.com",
+		searchProvider: searchProviderName(env.HAMKEY_SEARCH_PROVIDER),
 		webDir: resolve(env.HAMKEY_WEB_DIR ?? "dist/web"),
 	};
 }
